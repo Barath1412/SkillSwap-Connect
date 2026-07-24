@@ -4,7 +4,7 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true },
   passwordHash: { type: String, required: true },
-  role: { type: String, enum: ['seeker','provider','both'], default: 'both' },
+  role: { type: String, enum: ['seeker','provider','both','admin'], default: 'both' },
   skills: [{ type: String }],
   
   // Profile fields
@@ -12,6 +12,8 @@ const userSchema = new mongoose.Schema({
   avatar: { type: String }, // URL to profile image
   location: { type: String },
   website: { type: String },
+  experience: { type: String },
+  contact: { type: String },
   
   // Portfolio
   portfolio: [{
@@ -23,7 +25,7 @@ const userSchema = new mongoose.Schema({
   }],
   
   // Rating and reviews
-  rating: { type: Number, default: 0, min: 0, max: 5 },
+  rating: { type: Number, default: 5.0, min: 0, max: 5 },
   reviewCount: { type: Number, default: 0 },
   
   // Account status

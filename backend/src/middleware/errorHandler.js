@@ -1,59 +1,39 @@
 const errorHandler = (err, req, res, next) => {
-  let error = { ...err };
-  error.message = err.message;
+  let statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
+  let message = err.message || 'Internal server error';
 
-  // Log error
-  console.error(err);
+  if (err.statusCode) {
+    statusCode = err.statusCode;
+  }
 
   // Mongoose bad ObjectId
   if (err.name === 'CastError') {
-    const message = 'Resource not found';
-    error = { message, statusCode: 404 };
+    message = 'Resource not found';
+    statusCode = 404;
   }
 
   // Mongoose duplicate key
   if (err.code === 11000) {
-    const message = 'Duplicate field value entered';
-    error = { message, statusCode: 400 };
+    message = 'Duplicate field value entered';
+    statusCode = 400;
   }
 
   // Mongoose validation error
   if (err.name === 'ValidationError') {
-    const message = Object.values(err.errors).map(val => val.message).join(', ');
-    error = { message, statusCode: 400 };
+    message = Object.values(err.errors).map(val => val.message).join(', ');
+    statusCode = 400;
   }
 
   // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    const message = 'Invalid token';
-    error = { message, statusCode: 401 };
+  if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
+    message = 'Unauthorized or invalid token';
+    statusCode = 401;
   }
 
-  if (err.name === 'TokenExpiredError') {
-    const message = 'Token expired';
-    error = { message, statusCode: 401 };
-  }
-
-  // Stripe errors
-  if (err.type && err.type.startsWith('Stripe')) {
-    const message = 'Payment processing error';
-    error = { message, statusCode: 400 };
-  }
-
-  // File upload errors
-  if (err.code === 'LIMIT_FILE_SIZE') {
-    const message = 'File too large';
-    error = { message, statusCode: 400 };
-  }
-
-  if (err.code === 'LIMIT_FILE_COUNT') {
-    const message = 'Too many files';
-    error = { message, statusCode: 400 };
-  }
-
-  res.status(error.statusCode || 500).json({
-    success: false,
-    message: error.message || 'Server Error',
+  res.status(statusCode).json({
+    error: message,
+    message: message,
+    code: statusCode,
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
 };

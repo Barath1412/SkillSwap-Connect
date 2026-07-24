@@ -1,355 +1,491 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
-  MessageSquare, 
   Send, 
-  Paperclip, 
-  Smile, 
-  MoreVertical, 
+  ArrowLeft, 
+  MessageSquare, 
+  RefreshCw, 
+  AlertCircle, 
+  Check, 
+  CheckCheck, 
+  Clock, 
   Search,
-  Phone,
-  Video,
-  Archive,
   User,
-  Clock,
-  Check,
-  CheckCheck
-} from 'lucide-react'
-import { api } from '../lib/api'
+  Shield,
+  Layers
+} from 'lucide-react';
+import { api } from '../lib/api';
+import { Button, Input, Avatar, Badge, Skeleton, EmptyState, ErrorState, useToast } from '../components/ui';
 
-export default function Messages({ token, user }) {
-  const [conversations, setConversations] = useState([])
-  const [selectedConversation, setSelectedConversation] = useState(null)
-  const [messages, setMessages] = useState([])
-  const [newMessage, setNewMessage] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [sending, setSending] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const messagesEndRef = useRef(null)
+export default function Messages({ token, user, setView, initialConversation }) {
+  const toast = useToast();
 
+  const [conversations, setConversations] = useState([]);
+  const [selectedConversation, setSelectedConversation] = useState(initialConversation || null);
+  const [messages, setMessages] = useState([]);
+  const [messageText, setMessageText] = useState('');
+
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [errorConversations, setErrorConversations] = useState(null);
+
+  // Mobile navigation state
+  const [showThreadMobile, setShowThreadMobile] = useState(false);
+
+  const messagesEndRef = useRef(null);
+  const isTabVisibleRef = useRef(true);
+
+  // Tab visibility listener to pause polling when tab is hidden
   useEffect(() => {
-    if (user) {
-      loadConversations()
+    const handleVisibilityChange = () => {
+      isTabVisibleRef.current = document.visibilityState === 'visible';
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  // Handle deep-link initial conversation
+  useEffect(() => {
+    if (initialConversation) {
+      setSelectedConversation(initialConversation);
+      setShowThreadMobile(true);
     }
-  }, [user])
+  }, [initialConversation]);
 
-  useEffect(() => {
-    if (selectedConversation) {
-      loadMessages()
-    }
-  }, [selectedConversation])
-
-  useEffect(() => {
-    scrollToBottom()
-  }, [messages])
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const loadConversations = async () => {
+  // Fetch conversation list
+  const fetchConversations = useCallback(async (silent = false) => {
+    if (!token) return;
     try {
-      setLoading(true)
-      const data = await api('/api/messages/conversations', { token })
-      setConversations(data.conversations)
-    } catch (error) {
-      console.error('Failed to load conversations:', error)
+      if (!silent) setLoadingConversations(true);
+      setErrorConversations(null);
+
+      const data = await api('/api/messages/conversations', { token });
+      const items = data.conversations || data.items || [];
+      setConversations(items);
+
+      // Auto-select first conversation if none selected
+      if (!selectedConversation && items.length > 0 && !initialConversation) {
+        setSelectedConversation(items[0]);
+      }
+    } catch (err) {
+      console.error('Error fetching conversations:', err);
+      if (!silent) setErrorConversations(err.message || 'Failed to load conversations');
     } finally {
-      setLoading(false)
+      if (!silent) setLoadingConversations(false);
     }
-  }
+  }, [token, selectedConversation, initialConversation]);
 
-  const loadMessages = async () => {
+  // Fetch thread messages
+  const fetchMessages = useCallback(async (convId, silent = false) => {
+    if (!token || !convId) return;
     try {
-      const data = await api(`/api/messages/conversation/${selectedConversation._id}/messages`, { token })
-      setMessages(data.messages)
-    } catch (error) {
-      console.error('Failed to load messages:', error)
+      if (!silent) setLoadingMessages(true);
+
+      const data = await api(`/api/messages/conversation/${convId}/messages`, { token });
+      const msgList = data.messages || [];
+
+      setMessages(msgList);
+    } catch (err) {
+      console.error('Error fetching messages:', err);
+      if (!silent) toast.error('Failed to load message thread');
+    } finally {
+      if (!silent) setLoadingMessages(false);
     }
-  }
+  }, [token, toast]);
 
-  const sendMessage = async (e) => {
-    e.preventDefault()
-    if (!newMessage.trim() || sending) return
-
+  // Mark conversation thread as read
+  const markThreadAsRead = useCallback(async (convId) => {
+    if (!token || !convId) return;
     try {
-      setSending(true)
-      const response = await api(`/api/messages/conversation/${selectedConversation._id}/messages`, {
-        method: 'POST',
-        body: {
-          content: newMessage.trim(),
-          messageType: 'text'
-        },
+      await api(`/api/messages/conversation/${convId}/read`, {
+        method: 'PATCH',
         token
-      })
+      });
 
-      setMessages(prev => [...prev, response.message])
-      setNewMessage('')
-      
-      // Update conversation in list
-      setConversations(prev => 
-        prev.map(conv => 
-          conv._id === selectedConversation._id 
-            ? { ...conv, lastMessage: response.message, lastMessageAt: response.message.createdAt }
-            : conv
-        )
-      )
-    } catch (error) {
-      console.error('Failed to send message:', error)
-    } finally {
-      setSending(false)
+      // Update local unreadCount in conversations list
+      setConversations((prev) =>
+        prev.map((c) => (c._id === convId ? { ...c, unreadCount: 0 } : c))
+      );
+    } catch (err) {
+      console.error('Error marking thread as read:', err);
     }
-  }
+  }, [token]);
 
-  const formatTime = (dateString) => {
-    const date = new Date(dateString)
-    const now = new Date()
-    const diffInHours = (now - date) / (1000 * 60 * 60)
+  // Initial load
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
 
-    if (diffInHours < 24) {
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    } else if (diffInHours < 168) { // 7 days
-      return date.toLocaleDateString([], { weekday: 'short' })
+  // When selectedConversation changes, fetch messages & mark read
+  useEffect(() => {
+    if (selectedConversation && selectedConversation._id) {
+      fetchMessages(selectedConversation._id);
+      markThreadAsRead(selectedConversation._id);
+    }
+  }, [selectedConversation, fetchMessages, markThreadAsRead]);
+
+  // Auto-scroll to bottom when messages update
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Polling timers: Conversation list every 15s, Active thread every 5s
+  useEffect(() => {
+    const listTimer = setInterval(() => {
+      if (isTabVisibleRef.current) {
+        fetchConversations(true);
+      }
+    }, 15000);
+
+    const threadTimer = setInterval(() => {
+      if (isTabVisibleRef.current && selectedConversation?._id) {
+        fetchMessages(selectedConversation._id, true);
+      }
+    }, 5000);
+
+    return () => {
+      clearInterval(listTimer);
+      clearInterval(threadTimer);
+    };
+  }, [selectedConversation, fetchConversations, fetchMessages]);
+
+  const handleSelectConversation = (conv) => {
+    setSelectedConversation(conv);
+    setShowThreadMobile(true);
+  };
+
+  // Optimistic Message Send with Retry State
+  const handleSendMessage = async (e, retryMessage = null) => {
+    if (e) e.preventDefault();
+
+    const textToSend = retryMessage ? retryMessage.content : messageText.trim();
+    if (!textToSend || !selectedConversation?._id) return;
+
+    const tempId = retryMessage ? retryMessage._id : `temp-${Date.now()}`;
+
+    // Optimistically add message
+    const tempMsg = {
+      _id: tempId,
+      conversation: selectedConversation._id,
+      sender: {
+        _id: user?.id || 'me',
+        name: user?.name || 'Me',
+        avatar: user?.avatar
+      },
+      content: textToSend,
+      createdAt: new Date().toISOString(),
+      status: 'sending'
+    };
+
+    if (!retryMessage) {
+      setMessageText('');
+      setMessages((prev) => [...prev, tempMsg]);
     } else {
-      return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+      setMessages((prev) =>
+        prev.map((m) => (m._id === tempId ? { ...tempMsg, status: 'sending' } : m))
+      );
     }
-  }
 
-  const getMessageStatus = (message) => {
-    if (message.readAt) {
-      return <CheckCheck className="h-3 w-3 text-blue-500" />
-    } else if (message.status === 'delivered') {
-      return <CheckCheck className="h-3 w-3 text-gray-400" />
-    } else {
-      return <Check className="h-3 w-3 text-gray-400" />
+    try {
+      const res = await api(`/api/messages/conversation/${selectedConversation._id}/messages`, {
+        method: 'POST',
+        token,
+        body: {
+          conversationId: selectedConversation._id,
+          content: textToSend
+        }
+      });
+
+      const confirmedMsg = res.message || res;
+      confirmedMsg.status = 'sent';
+
+      // Replace temp message with server confirmed message
+      setMessages((prev) =>
+        prev.map((m) => (m._id === tempId ? confirmedMsg : m))
+      );
+
+      // Refresh conversations list to update lastMessage preview
+      fetchConversations(true);
+    } catch (err) {
+      console.error('Failed to send message:', err);
+      toast.error('Failed to send message');
+
+      // Set status to failed on failure
+      setMessages((prev) =>
+        prev.map((m) => (m._id === tempId ? { ...tempMsg, status: 'failed' } : m))
+      );
     }
-  }
+  };
 
-  const filteredConversations = conversations.filter(conv => 
-    conv.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    conv.participants.some(p => p.name?.toLowerCase().includes(searchQuery.toLowerCase()))
-  )
-
-  if (loading) {
+  if (!token) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="loading-spinner"></div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center">
+        <EmptyState
+          icon={MessageSquare}
+          title="Authentication Required"
+          description="Please log in to access your messaging inbox and communicate with other skill swappers."
+          action={
+            <Button variant="primary" onClick={() => setView?.('login')}>
+              Log In Now
+            </Button>
+          }
+        />
       </div>
-    )
+    );
   }
+
+  const activeOtherParticipant = selectedConversation?.otherParticipant || {};
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-          <div className="flex h-[600px]">
-            {/* Conversations Sidebar */}
-            <div className="w-1/3 border-r border-gray-200 flex flex-col">
-              {/* Header */}
-              <div className="p-6 border-b border-gray-200">
-                <div className="flex items-center justify-between mb-4">
-                  <h1 className="text-2xl font-bold text-gray-900">Messages</h1>
-                  <button className="btn-ghost p-2">
-                    <MoreVertical className="h-5 w-5" />
-                  </button>
-                </div>
-                
-                {/* Search */}
-                <div className="relative">
-                  <Search className="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search conversations..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="input-field pl-10"
-                  />
-                </div>
-              </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 h-[calc(100vh-100px)] min-h-[550px]">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 h-full flex overflow-hidden">
+        
+        {/* LEFT PANE: Conversation List */}
+        <div
+          className={`w-full md:w-80 lg:w-96 border-r border-gray-100 flex flex-col ${
+            showThreadMobile ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          {/* Header */}
+          <div className="p-4 border-b border-gray-100 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-blue-600" />
+              <span>Messages</span>
+            </h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={RefreshCw}
+              onClick={() => fetchConversations()}
+              title="Refresh inbox"
+            />
+          </div>
 
-              {/* Conversations List */}
-              <div className="flex-1 overflow-y-auto">
-                {filteredConversations.length > 0 ? (
-                  <div className="space-y-1 p-2">
-                    {filteredConversations.map(conversation => {
-                      const otherParticipant = conversation.participants.find(p => p._id !== user.id)
-                      const unreadCount = conversation.unreadCounts?.find(uc => uc.user === user.id)?.count || 0
-                      
-                      return (
-                        <button
-                          key={conversation._id}
-                          onClick={() => setSelectedConversation(conversation)}
-                          className={`w-full p-4 text-left rounded-xl transition-colors ${
-                            selectedConversation?._id === conversation._id
-                              ? 'bg-blue-50 border border-blue-200'
-                              : 'hover:bg-gray-50'
-                          }`}
-                        >
-                          <div className="flex items-center space-x-3">
-                            <div className="relative">
-                              <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
-                                <User className="h-6 w-6 text-white" />
-                              </div>
-                              {unreadCount > 0 && (
-                                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center">
-                                  {unreadCount}
-                                </span>
-                              )}
-                            </div>
-                            
-                            <div className="flex-1 min-w-0">
-                              <div className="flex justify-between items-start mb-1">
-                                <h3 className="font-semibold text-gray-900 truncate">
-                                  {conversation.title || otherParticipant?.name || 'Unknown User'}
-                                </h3>
-                                <span className="text-xs text-gray-500 ml-2">
-                                  {conversation.lastMessageAt && formatTime(conversation.lastMessageAt)}
-                                </span>
-                              </div>
-                              
-                              <p className="text-sm text-gray-600 truncate">
-                                {conversation.lastMessage?.content || 'No messages yet'}
-                              </p>
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center h-full text-center p-6">
-                    <MessageSquare className="h-12 w-12 text-gray-400 mb-4" />
-                    <h3 className="text-lg font-semibold text-gray-900 mb-2">No conversations yet</h3>
-                    <p className="text-gray-600">Start a conversation by contacting a service provider</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Chat Area */}
-            <div className="flex-1 flex flex-col">
-              {selectedConversation ? (
-                <>
-                  {/* Chat Header */}
-                  <div className="p-6 border-b border-gray-200 bg-white">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
-                          <User className="h-5 w-5 text-white" />
-                        </div>
-                        <div>
-                          <h2 className="text-lg font-semibold text-gray-900">
-                            {selectedConversation.title || 
-                             selectedConversation.participants.find(p => p._id !== user.id)?.name || 
-                             'Unknown User'}
-                          </h2>
-                          <p className="text-sm text-gray-500">Online</p>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center space-x-2">
-                        <button className="btn-ghost p-2">
-                          <Phone className="h-5 w-5" />
-                        </button>
-                        <button className="btn-ghost p-2">
-                          <Video className="h-5 w-5" />
-                        </button>
-                        <button className="btn-ghost p-2">
-                          <Archive className="h-5 w-5" />
-                        </button>
-                        <button className="btn-ghost p-2">
-                          <MoreVertical className="h-5 w-5" />
-                        </button>
-                      </div>
+          {/* Conversations Scroll Area */}
+          <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
+            {errorConversations ? (
+              <ErrorState
+                title="Error"
+                description={errorConversations}
+                onRetry={() => fetchConversations()}
+              />
+            ) : loadingConversations ? (
+              <div className="p-4 space-y-4">
+                {[...Array(5)].map((_, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton variant="circular" width="40px" height="40px" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton width="60%" height="16px" />
+                      <Skeleton width="90%" height="12px" />
                     </div>
                   </div>
+                ))}
+              </div>
+            ) : conversations.length === 0 ? (
+              <EmptyState
+                icon={Layers}
+                title="No conversations"
+                description="Start a chat from any service listing or deal proposal."
+              />
+            ) : (
+              conversations.map((conv) => {
+                const partner = conv.otherParticipant || {};
+                const isSelected = selectedConversation?._id === conv._id;
+                const lastMsg = conv.lastMessage;
+                const unread = conv.unreadCount || 0;
 
-                  {/* Messages */}
-                  <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                    {messages.length > 0 ? (
-                      messages.map(message => (
-                        <div
-                          key={message._id}
-                          className={`flex ${message.sender._id === user.id ? 'justify-end' : 'justify-start'}`}
-                        >
-                          <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-2xl ${
-                            message.sender._id === user.id
-                              ? 'bg-blue-500 text-white rounded-br-sm'
-                              : 'bg-gray-100 text-gray-900 rounded-bl-sm'
-                          }`}>
-                            <p className="text-sm">{message.content}</p>
-                            <div className={`flex items-center justify-between mt-1 ${
-                              message.sender._id === user.id ? 'text-blue-100' : 'text-gray-500'
-                            }`}>
-                              <span className="text-xs">
-                                {formatTime(message.createdAt)}
-                              </span>
-                              {message.sender._id === user.id && (
-                                <div className="ml-2">
-                                  {getMessageStatus(message)}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-center">
-                        <MessageSquare className="h-12 w-12 text-gray-400 mb-4" />
-                        <h3 className="text-lg font-semibold text-gray-900 mb-2">No messages yet</h3>
-                        <p className="text-gray-600">Start the conversation by sending a message</p>
-                      </div>
-                    )}
-                    <div ref={messagesEndRef} />
-                  </div>
-
-                  {/* Message Input */}
-                  <div className="p-6 border-t border-gray-200 bg-white">
-                    <form onSubmit={sendMessage} className="flex items-center space-x-3">
-                      <button type="button" className="btn-ghost p-2">
-                        <Paperclip className="h-5 w-5" />
-                      </button>
-                      
-                      <div className="flex-1 relative">
-                        <input
-                          type="text"
-                          value={newMessage}
-                          onChange={(e) => setNewMessage(e.target.value)}
-                          placeholder="Type a message..."
-                          className="input-field pr-12"
-                          disabled={sending}
-                        />
-                        <button type="button" className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                          <Smile className="h-5 w-5 text-gray-400" />
-                        </button>
-                      </div>
-                      
-                      <button
-                        type="submit"
-                        disabled={!newMessage.trim() || sending}
-                        className="btn-primary p-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {sending ? (
-                          <div className="loading-spinner h-5 w-5"></div>
-                        ) : (
-                          <Send className="h-5 w-5" />
+                return (
+                  <button
+                    key={conv._id}
+                    onClick={() => handleSelectConversation(conv)}
+                    className={`w-full p-4 flex items-start gap-3 text-left transition-colors cursor-pointer ${
+                      isSelected ? 'bg-blue-50/70 border-l-4 border-blue-600' : 'hover:bg-gray-50/80'
+                    }`}
+                  >
+                    <Avatar
+                      name={partner.name || conv.title}
+                      src={partner.avatar}
+                      size="md"
+                      status="online"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-1">
+                        <h4 className="text-sm font-bold text-gray-900 truncate">
+                          {partner.name || conv.title || 'Conversation'}
+                        </h4>
+                        {conv.lastMessageAt && (
+                          <span className="text-[10px] text-gray-400">
+                            {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
                         )}
-                      </button>
-                    </form>
-                  </div>
-                </>
-              ) : (
-                <div className="flex-1 flex items-center justify-center">
-                  <div className="text-center">
-                    <MessageSquare className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-xl font-semibold text-gray-900 mb-2">Select a conversation</h3>
-                    <p className="text-gray-600">Choose a conversation from the sidebar to start messaging</p>
+                      </div>
+
+                      <p className="text-xs text-gray-500 truncate leading-tight">
+                        {lastMsg?.content || conv.title || 'Click to view message thread'}
+                      </p>
+                    </div>
+
+                    {unread > 0 && (
+                      <span className="bg-blue-600 text-white text-[10px] rounded-full h-5 min-w-[20px] px-1 flex items-center justify-center font-bold shrink-0 self-center">
+                        {unread}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT PANE: Active Thread */}
+        <div
+          className={`flex-1 flex flex-col ${
+            !showThreadMobile ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          {selectedConversation ? (
+            <>
+              {/* Thread Header Bar */}
+              <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-white">
+                <div className="flex items-center gap-3">
+                  {/* Mobile Back Button */}
+                  <button
+                    onClick={() => setShowThreadMobile(false)}
+                    className="md:hidden p-1.5 rounded-lg text-gray-600 hover:bg-gray-100"
+                    aria-label="Back to conversations"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+
+                  <Avatar
+                    name={activeOtherParticipant.name || selectedConversation.title}
+                    src={activeOtherParticipant.avatar}
+                    size="md"
+                    status="online"
+                  />
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-sm sm:text-base">
+                      {activeOtherParticipant.name || selectedConversation.title || 'Chat Thread'}
+                    </h3>
+                    <p className="text-xs text-gray-400">
+                      {selectedConversation.title ? selectedConversation.title : 'Direct Messaging'}
+                    </p>
                   </div>
                 </div>
-              )}
+
+                {activeOtherParticipant._id && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={User}
+                    onClick={() => setView?.('user-profile', { userId: activeOtherParticipant._id })}
+                  >
+                    View Profile
+                  </Button>
+                )}
+              </div>
+
+              {/* Thread Message History Scroll Area */}
+              <div className="flex-1 p-4 overflow-y-auto space-y-4 bg-gray-50/40">
+                {loadingMessages ? (
+                  <div className="space-y-4 p-4">
+                    <Skeleton height="50px" width="60%" className="rounded-2xl" />
+                    <Skeleton height="50px" width="50%" className="rounded-2xl ml-auto" />
+                    <Skeleton height="50px" width="70%" className="rounded-2xl" />
+                  </div>
+                ) : messages.length === 0 ? (
+                  <EmptyState
+                    icon={MessageSquare}
+                    title="No messages yet"
+                    description="Send a message below to start the conversation!"
+                  />
+                ) : (
+                  messages.map((msg) => {
+                    const isMyMessage = (msg.sender?._id || msg.sender?.id || msg.sender) === user?.id || (typeof msg.sender === 'string' && msg.sender === user?.id);
+
+                    return (
+                      <div
+                        key={msg._id}
+                        className={`flex flex-col ${isMyMessage ? 'items-end' : 'items-start'}`}
+                      >
+                        <div
+                          className={`max-w-[80%] sm:max-w-[70%] p-3.5 rounded-2xl text-sm shadow-xs ${
+                            isMyMessage
+                              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-br-none'
+                              : 'bg-white text-gray-900 border border-gray-100 rounded-bl-none'
+                          }`}
+                        >
+                          <p className="whitespace-pre-line leading-relaxed">{msg.content}</p>
+
+                          <div
+                            className={`flex items-center justify-end gap-1.5 text-[10px] mt-1 ${
+                              isMyMessage ? 'text-blue-100' : 'text-gray-400'
+                            }`}
+                          >
+                            <span>
+                              {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+
+                            {/* Status Indicator */}
+                            {isMyMessage && (
+                              msg.status === 'sending' ? (
+                                <Clock className="w-3 h-3 animate-pulse text-blue-200" />
+                              ) : msg.status === 'failed' ? (
+                                <div className="flex items-center gap-1 text-red-200">
+                                  <AlertCircle className="w-3 h-3 text-red-300" />
+                                  <span>Failed</span>
+                                </div>
+                              ) : (
+                                <CheckCheck className="w-3 h-3 text-blue-200" />
+                              )
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Failed Retry Trigger */}
+                        {isMyMessage && msg.status === 'failed' && (
+                          <button
+                            onClick={(e) => handleSendMessage(e, msg)}
+                            className="text-xs font-bold text-red-600 hover:underline mt-1 flex items-center gap-1"
+                          >
+                            <RefreshCw className="w-3 h-3" /> Retry sending
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Thread Message Input Footer */}
+              <form onSubmit={handleSendMessage} className="p-4 bg-white border-t border-gray-100 flex items-center gap-3">
+                <Input
+                  placeholder="Type a message..."
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  className="flex-1 py-2.5 text-sm"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={Send}
+                  disabled={!messageText.trim()}
+                >
+                  Send
+                </Button>
+              </form>
+            </>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-8 text-center">
+              <EmptyState
+                icon={MessageSquare}
+                title="Select a Conversation"
+                description="Choose a message thread from the left menu to start chatting."
+              />
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
-  )
+  );
 }

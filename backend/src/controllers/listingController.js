@@ -1,29 +1,35 @@
 const Listing = require('../models/Listing');
 const User = require('../models/User');
-const { validationResult } = require('express-validator');
 
-// Get all listings with advanced filtering and search
+// Get all listings with search, filter, sorting, and pagination
 const getListings = async (req, res) => {
   try {
     const { 
       q, 
       category, 
       type, 
+      location,
       status = 'active', 
       minPrice, 
       maxPrice, 
       skills,
-      sortBy = 'createdAt',
-      sortOrder = 'desc',
+      sort = 'newest',
+      sortBy,
       page = 1,
       limit = 12
     } = req.query;
 
     let query = { status };
 
-    // Text search
-    if (q) {
-      query.$text = { $search: q };
+    // Text search on title, description, tags, and skillsOffered
+    if (q && q.trim()) {
+      const regex = new RegExp(q.trim(), 'i');
+      query.$or = [
+        { title: regex },
+        { description: regex },
+        { tags: { $in: [regex] } },
+        { skillsOffered: { $in: [regex] } }
+      ];
     }
 
     // Category filter
@@ -45,38 +51,46 @@ const getListings = async (req, res) => {
 
     // Skills filter
     if (skills) {
-      const skillArray = skills.split(',');
-      query.skillsOffered = { $in: skillArray };
+      const skillArray = skills.split(',').map(s => s.trim()).filter(Boolean);
+      if (skillArray.length > 0) {
+        query.skillsOffered = { $in: skillArray.map(s => new RegExp(s, 'i')) };
+      }
     }
 
     // Sorting
     const sortOptions = {};
-    if (sortBy === 'price') {
-      sortOptions.price = sortOrder === 'asc' ? 1 : -1;
-    } else if (sortBy === 'views') {
-      sortOptions.views = sortOrder === 'asc' ? 1 : -1;
+    const effectiveSort = sort || sortBy;
+    if (effectiveSort === 'popular' || effectiveSort === 'views') {
+      sortOptions.views = -1;
     } else {
-      sortOptions[sortBy] = sortOrder === 'asc' ? 1 : -1;
+      sortOptions.createdAt = -1;
     }
 
     // Pagination
-    const skip = (page - 1) * limit;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 12);
+    const skip = (pageNum - 1) * limitNum;
 
     const listings = await Listing.find(query)
-      .populate('owner', 'name avatar rating reviewCount')
+      .populate('owner', 'name avatar rating reviewCount skills bio location')
       .sort(sortOptions)
       .skip(skip)
-      .limit(Number(limit));
+      .limit(limitNum);
 
     const total = await Listing.countDocuments(query);
+    const pages = Math.ceil(total / limitNum) || 1;
 
     res.json({
+      items: listings,
       listings,
+      total,
+      page: pageNum,
+      pages,
       pagination: {
-        currentPage: Number(page),
-        totalPages: Math.ceil(total / limit),
+        currentPage: pageNum,
+        totalPages: pages,
         totalItems: total,
-        itemsPerPage: Number(limit)
+        itemsPerPage: limitNum
       }
     });
   } catch (error) {
@@ -84,11 +98,11 @@ const getListings = async (req, res) => {
   }
 };
 
-// Get single listing with detailed information
+// Get single listing with populated owner
 const getListing = async (req, res) => {
   try {
     const listing = await Listing.findById(req.params.id)
-      .populate('owner', 'name avatar bio rating reviewCount skills portfolio');
+      .populate('owner', 'name avatar bio location rating reviewCount skills portfolio email');
 
     if (!listing) {
       return res.status(404).json({ message: 'Listing not found' });
@@ -98,13 +112,13 @@ const getListing = async (req, res) => {
     listing.views += 1;
     await listing.save();
 
-    // Get related listings
+    // Get related listings in same category
     const relatedListings = await Listing.find({
       _id: { $ne: listing._id },
       category: listing.category,
       status: 'active'
     })
-      .populate('owner', 'name avatar rating')
+      .populate('owner', 'name avatar rating skills')
       .limit(4)
       .sort({ views: -1 });
 
@@ -117,7 +131,7 @@ const getListing = async (req, res) => {
   }
 };
 
-// Create new listing with validation
+// Create new listing
 const createListing = async (req, res) => {
   try {
     const listingData = {
@@ -125,7 +139,6 @@ const createListing = async (req, res) => {
       owner: req.user.id
     };
 
-    // Set legacy price field for backward compatibility
     if (listingData.pricing && listingData.pricing.basic) {
       listingData.price = listingData.pricing.basic.price;
     }
@@ -134,7 +147,7 @@ const createListing = async (req, res) => {
     await listing.save();
 
     const populatedListing = await Listing.findById(listing._id)
-      .populate('owner', 'name avatar rating');
+      .populate('owner', 'name avatar rating skills');
 
     res.status(201).json(populatedListing);
   } catch (error) {
@@ -151,7 +164,6 @@ const updateListing = async (req, res) => {
       return res.status(404).json({ message: 'Listing not found' });
     }
 
-    // Check ownership
     if (listing.owner.toString() !== req.user.id) {
       return res.status(403).json({ message: 'Not authorized to update this listing' });
     }
@@ -160,7 +172,7 @@ const updateListing = async (req, res) => {
     await listing.save();
 
     const updatedListing = await Listing.findById(listing._id)
-      .populate('owner', 'name avatar rating');
+      .populate('owner', 'name avatar rating skills');
 
     res.json(updatedListing);
   } catch (error) {
@@ -177,7 +189,6 @@ const deleteListing = async (req, res) => {
       return res.status(404).json({ message: 'Listing not found' });
     }
 
-    // Check ownership
     if (listing.owner.toString() !== req.user.id) {
       return res.status(403).json({ message: 'Not authorized to delete this listing' });
     }
@@ -189,38 +200,39 @@ const deleteListing = async (req, res) => {
   }
 };
 
-// Get user's listings
+// Get user's listings (GET /mine and GET /user/my-listings)
 const getUserListings = async (req, res) => {
   try {
-    const { status, page = 1, limit = 10 } = req.query;
+    const { status, page = 1, limit = 12 } = req.query;
     
     let query = { owner: req.user.id };
     if (status) query.status = status;
 
-    const skip = (page - 1) * limit;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 12);
+    const skip = (pageNum - 1) * limitNum;
 
     const listings = await Listing.find(query)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(Number(limit));
+      .limit(limitNum);
 
     const total = await Listing.countDocuments(query);
+    const pages = Math.ceil(total / limitNum) || 1;
 
     res.json({
+      items: listings,
       listings,
-      pagination: {
-        currentPage: Number(page),
-        totalPages: Math.ceil(total / limit),
-        totalItems: total,
-        itemsPerPage: Number(limit)
-      }
+      total,
+      page: pageNum,
+      pages
     });
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
 
-// Toggle listing status (active/paused)
+// Toggle listing status
 const toggleListingStatus = async (req, res) => {
   try {
     const listing = await Listing.findById(req.params.id);

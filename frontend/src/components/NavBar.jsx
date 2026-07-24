@@ -1,162 +1,273 @@
-import React, { useState } from 'react'
-import { Search, Plus, User, LogOut, Menu, X, Bell, MessageSquare, Settings, Briefcase, Star, Heart, Users, Shield } from 'lucide-react'
+import React, { useState, useEffect } from 'react';
+import { 
+  Search, 
+  Plus, 
+  User, 
+  LogOut, 
+  Menu, 
+  X, 
+  Bell, 
+  MessageSquare, 
+  Briefcase, 
+  Users, 
+  Shield,
+  Repeat
+} from 'lucide-react';
+import Avatar from './ui/Avatar';
+import Button from './ui/Button';
+import { api } from '../lib/api';
 
-export default function NavBar({ setView, isAuthed, onLogout, user }) {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [showUserMenu, setShowUserMenu] = useState(false)
+export default function NavBar({ setView, currentView = 'home', isAuthed, token, onLogout, user }) {
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+
+  useEffect(() => {
+    if (isAuthed && token) {
+      fetchCounts();
+    } else {
+      setPendingCount(0);
+      setUnreadMessagesCount(0);
+    }
+  }, [isAuthed, token, currentView]);
+
+  const fetchCounts = async () => {
+    try {
+      const dealsRes = await api('/api/deals/pending-count', { token });
+      setPendingCount(dealsRes.count || 0);
+
+      const msgRes = await api('/api/messages/unread-count', { token });
+      setUnreadMessagesCount(msgRes.count || 0);
+    } catch {
+      // Non-fatal if fails
+    }
+  };
 
   const handleSearch = (e) => {
-    e.preventDefault()
-    // TODO: Implement search functionality
-    console.log('Searching for:', searchQuery)
-  }
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      if (setView) setView('browse', { q: searchQuery.trim() });
+    } else {
+      if (setView) setView('browse');
+    }
+  };
+
+  const handleNav = (viewName, params) => {
+    if (setView) setView(viewName, params);
+    setIsMobileMenuOpen(false);
+    setShowUserMenu(false);
+  };
+
+  const isActive = (viewName) => currentView === viewName;
 
   return (
-    <nav className="navbar">
+    <nav className="bg-white border-b border-gray-100 sticky top-0 z-40 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-20">
           {/* Logo */}
           <div className="flex items-center">
-            <div className="flex items-center space-x-2">
-              <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl flex items-center justify-center">
+            <button
+              onClick={() => handleNav('home')}
+              className="flex items-center space-x-2 focus:outline-none cursor-pointer"
+            >
+              <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl flex items-center justify-center shadow-md">
                 <span className="text-white font-bold text-lg">S</span>
               </div>
-              <h1 
-                className="navbar-brand text-2xl"
-                onClick={() => setView('home')}
-                role="button"
-              >
-                SkillSwap Connect
-              </h1>
-            </div>
+              <span className="text-2xl font-extrabold tracking-tight text-gray-900">
+                SkillSwap <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">Connect</span>
+              </span>
+            </button>
           </div>
 
           {/* Desktop Search Bar */}
-          <div className="hidden md:flex flex-1 max-w-2xl mx-8">
+          <div className="hidden md:flex flex-1 max-w-xl mx-8">
             <form onSubmit={handleSearch} className="w-full">
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                  <Search className="h-5 w-5 text-gray-400" />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+                  <Search className="h-4 w-4" />
                 </div>
                 <input
                   type="text"
                   placeholder="Search for skills, projects, or services..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="input-field pl-12 pr-4 py-3 text-lg"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/50 pl-10 pr-24 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
                 />
-                <button 
+                <button
                   type="submit"
-                  className="absolute right-2 top-1/2 transform -translate-y-1/2 bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-lg transition-colors duration-200"
+                  className="absolute right-1.5 top-1/2 transform -translate-y-1/2 bg-gradient-to-r from-blue-600 to-purple-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
                 >
-                  <Search className="h-4 w-4" />
+                  Search
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center space-x-3">
+          {/* Desktop Navigation (Auth Aware) */}
+          <div className="hidden md:flex items-center space-x-2">
             {isAuthed ? (
               <>
-                <button 
-                  onClick={() => setView('barter')}
-                  className="btn-outline flex items-center space-x-2 px-4 py-2"
+                <button
+                  onClick={() => handleNav('browse')}
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    isActive('browse')
+                      ? 'bg-blue-50 text-blue-600 font-bold'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                  }`}
+                >
+                  <Search className="h-4 w-4" />
+                  <span>Browse</span>
+                </button>
+
+                <button
+                  onClick={() => handleNav('barter')}
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    isActive('barter')
+                      ? 'bg-blue-50 text-blue-600 font-bold'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                  }`}
                 >
                   <Users className="h-4 w-4" />
-                  <span className="font-medium">Barter</span>
-                </button>
-                
-                <button 
-                  onClick={() => setView('new')}
-                  className="btn-primary flex items-center space-x-2 px-6 py-3"
-                >
-                  <Plus className="h-5 w-5" />
-                  <span className="font-semibold">Post Project</span>
-                </button>
-                
-                <button 
-                  onClick={() => setView('messages')}
-                  className="btn-ghost p-3 relative group"
-                >
-                  <MessageSquare className="h-6 w-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
-                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-6 w-6 flex items-center justify-center font-semibold">3</span>
-                </button>
-                
-                <button className="btn-ghost p-3 relative group">
-                  <Bell className="h-6 w-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
-                  <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-xs rounded-full h-6 w-6 flex items-center justify-center font-semibold">2</span>
+                  <span>Barter</span>
                 </button>
 
-                {/* User Menu */}
-                <div className="relative">
-                  <button 
+                {/* Deals Button with Badge */}
+                <button
+                  onClick={() => handleNav('deals')}
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all relative cursor-pointer ${
+                    isActive('deals')
+                      ? 'bg-blue-50 text-blue-600 font-bold'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                  }`}
+                >
+                  <Repeat className="h-4 w-4" />
+                  <span>Deals</span>
+                  {pendingCount > 0 && (
+                    <span className="bg-amber-500 text-white text-[10px] rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center font-bold">
+                      {pendingCount}
+                    </span>
+                  )}
+                </button>
+
+                <Button
+                  onClick={() => handleNav('new')}
+                  size="sm"
+                  variant="primary"
+                  icon={Plus}
+                >
+                  Post Project
+                </Button>
+
+                {/* Messages Button with Unread Badge */}
+                <button
+                  onClick={() => handleNav('messages')}
+                  className={`p-2 rounded-xl transition-all relative cursor-pointer ${
+                    isActive('messages')
+                      ? 'bg-blue-50 text-blue-600'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+                  }`}
+                  title="Messages"
+                >
+                  <MessageSquare className="h-5 w-5" />
+                  {unreadMessagesCount > 0 && (
+                    <span className="absolute top-1 right-1 bg-red-500 text-white text-[10px] rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center font-bold animate-pulse">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* User Dropdown */}
+                <div className="relative ml-1">
+                  <button
                     onClick={() => setShowUserMenu(!showUserMenu)}
-                    className="flex items-center space-x-3 p-2 rounded-xl hover:bg-gray-100 transition-colors duration-200"
+                    className="flex items-center space-x-2 p-1.5 rounded-xl hover:bg-gray-100 transition-colors focus:outline-none cursor-pointer"
                   >
-                    <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
-                      <User className="h-5 w-5 text-white" />
-                    </div>
-                    <div className="text-left">
-                      <div className="text-sm font-semibold text-gray-900">{user?.name || 'User'}</div>
-                      <div className="text-xs text-gray-500">Level 5 Pro</div>
-                    </div>
+                    <Avatar name={user?.name} src={user?.avatar} size="md" status="online" />
                   </button>
 
-                  {/* User Dropdown */}
                   {showUserMenu && (
-                    <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50">
+                    <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50 animate-fade-in">
                       <div className="px-4 py-3 border-b border-gray-100">
-                        <div className="text-sm font-semibold text-gray-900">{user?.name || 'User'}</div>
-                        <div className="text-xs text-gray-500">{user?.email || 'user@example.com'}</div>
+                        <div className="text-sm font-bold text-gray-900">{user?.name || 'User'}</div>
+                        <div className="text-xs text-gray-500 truncate">{user?.email || 'user@example.com'}</div>
                       </div>
-                      
-                      <div className="py-2">
-                        <button 
-                          onClick={() => setView('dashboard')}
-                          className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-gray-50 transition-colors"
+
+                      <div className="py-1">
+                        <button
+                          onClick={() => handleNav('dashboard')}
+                          className={`w-full flex items-center space-x-3 px-4 py-2 text-sm text-left transition-colors cursor-pointer ${
+                            isActive('dashboard') ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                          }`}
                         >
-                          <Briefcase className="h-5 w-5 text-gray-400" />
-                          <span className="text-sm text-gray-700">Dashboard</span>
+                          <Briefcase className="h-4 w-4 text-gray-400" />
+                          <span>Dashboard</span>
                         </button>
-                        <button 
-                          onClick={() => setView('profile')}
-                          className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-gray-50 transition-colors"
+
+                        <button
+                          onClick={() => handleNav('messages')}
+                          className={`w-full flex items-center space-x-3 px-4 py-2 text-sm text-left transition-colors cursor-pointer ${
+                            isActive('messages') ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                          }`}
                         >
-                          <User className="h-5 w-5 text-gray-400" />
-                          <span className="text-sm text-gray-700">Profile</span>
+                          <MessageSquare className="h-4 w-4 text-gray-400" />
+                          <span className="flex-1">Messages</span>
+                          {unreadMessagesCount > 0 && (
+                            <span className="bg-red-500 text-white text-[10px] rounded-full px-1.5 py-0.5 font-bold">
+                              {unreadMessagesCount}
+                            </span>
+                          )}
                         </button>
-                        <button className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-gray-50 transition-colors">
-                          <Star className="h-5 w-5 text-gray-400" />
-                          <span className="text-sm text-gray-700">Reviews</span>
+
+                        <button
+                          onClick={() => handleNav('deals')}
+                          className={`w-full flex items-center space-x-3 px-4 py-2 text-sm text-left transition-colors cursor-pointer ${
+                            isActive('deals') ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          <Repeat className="h-4 w-4 text-gray-400" />
+                          <span className="flex-1">My Deals</span>
+                          {pendingCount > 0 && (
+                            <span className="bg-amber-500 text-white text-[10px] rounded-full px-1.5 py-0.5 font-bold">
+                              {pendingCount}
+                            </span>
+                          )}
                         </button>
-                        <button className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-gray-50 transition-colors">
-                          <Heart className="h-5 w-5 text-gray-400" />
-                          <span className="text-sm text-gray-700">Saved</span>
+
+                        <button
+                          onClick={() => handleNav('profile')}
+                          className={`w-full flex items-center space-x-3 px-4 py-2 text-sm text-left transition-colors cursor-pointer ${
+                            isActive('profile') ? 'bg-blue-50 text-blue-600 font-semibold' : 'text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          <User className="h-4 w-4 text-gray-400" />
+                          <span>Profile</span>
                         </button>
-                        <button className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-gray-50 transition-colors">
-                          <Settings className="h-5 w-5 text-gray-400" />
-                          <span className="text-sm text-gray-700">Settings</span>
-                        </button>
+
                         {user?.role === 'admin' && (
-                          <button 
-                            onClick={() => setView('admin')}
-                            className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-purple-50 transition-colors"
+                          <button
+                            onClick={() => handleNav('admin')}
+                            className={`w-full flex items-center space-x-3 px-4 py-2 text-sm text-left transition-colors cursor-pointer ${
+                              isActive('admin') ? 'bg-purple-50 text-purple-600 font-semibold' : 'text-gray-700 hover:bg-purple-50'
+                            }`}
                           >
-                            <Shield className="h-5 w-5 text-purple-400" />
-                            <span className="text-sm text-gray-700">Admin Panel</span>
+                            <Shield className="h-4 w-4 text-purple-500" />
+                            <span>Admin Panel</span>
                           </button>
                         )}
                       </div>
-                      
-                      <div className="border-t border-gray-100 py-2">
-                        <button 
-                          onClick={onLogout}
-                          className="w-full flex items-center space-x-3 px-4 py-2 text-left hover:bg-red-50 transition-colors"
+
+                      <div className="border-t border-gray-100 pt-1">
+                        <button
+                          onClick={() => {
+                            setShowUserMenu(false);
+                            onLogout?.();
+                          }}
+                          className="w-full flex items-center space-x-3 px-4 py-2 text-sm text-left text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                         >
-                          <LogOut className="h-5 w-5 text-red-400" />
-                          <span className="text-sm text-red-600">Logout</span>
+                          <LogOut className="h-4 w-4 text-red-500" />
+                          <span>Logout</span>
                         </button>
                       </div>
                     </div>
@@ -164,160 +275,130 @@ export default function NavBar({ setView, isAuthed, onLogout, user }) {
                 </div>
               </>
             ) : (
-              <div className="flex items-center space-x-4">
-                <button 
-                  onClick={() => setView('login')}
-                  className="btn-ghost px-6 py-3"
+              <div className="flex items-center space-x-3">
+                <Button
+                  variant="ghost"
+                  onClick={() => handleNav('login')}
+                  className={isActive('login') ? 'text-blue-600 bg-blue-50 font-semibold' : ''}
                 >
                   Login
-                </button>
-                <button 
-                  onClick={() => setView('register')}
-                  className="btn-primary px-6 py-3"
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => handleNav('register')}
                 >
                   Get Started
-                </button>
+                </Button>
               </div>
             )}
           </div>
 
-          {/* Mobile menu button */}
+          {/* Mobile Hamburger Button */}
           <div className="md:hidden">
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="btn-ghost p-3"
+              className="p-2 rounded-xl text-gray-600 hover:bg-gray-100 focus:outline-none"
+              aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Search Bar */}
-        <div className="md:hidden pb-4">
-          <form onSubmit={handleSearch}>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Search className="h-5 w-5 text-gray-400" />
-              </div>
-              <input
-                type="text"
-                placeholder="Search skills, projects, or services..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="input-field pl-12 pr-4 py-3"
-              />
-            </div>
-          </form>
-        </div>
-
-        {/* Mobile Navigation Menu */}
+        {/* Mobile Navigation Drawer */}
         {isMobileMenuOpen && (
-          <div className="md:hidden border-t border-gray-200 pt-6 pb-6">
-            <div className="space-y-4">
-              {isAuthed ? (
-                <>
-                  <button 
-                    onClick={() => {
-                      setView('new')
-                      setIsMobileMenuOpen(false)
-                    }}
-                    className="btn-primary w-full flex items-center justify-center space-x-3 py-4"
-                  >
-                    <Plus className="h-5 w-5" />
-                    <span className="font-semibold">Post New Project</span>
-                  </button>
-                  
-                  <div className="grid grid-cols-2 gap-3">
-                    <button 
-                      onClick={() => {
-                        setView('messages')
-                        setIsMobileMenuOpen(false)
-                      }}
-                      className="btn-outline flex items-center justify-center space-x-2 py-3"
-                    >
-                      <MessageSquare className="h-5 w-5" />
-                      <span>Messages</span>
-                    </button>
-                    <button className="btn-outline flex items-center justify-center space-x-2 py-3">
-                      <Bell className="h-5 w-5" />
-                      <span>Alerts</span>
-                    </button>
+          <div className="md:hidden border-t border-gray-100 py-4 space-y-3 animate-fade-in">
+            {isAuthed ? (
+              <>
+                <div className="flex items-center space-x-3 px-2 pb-3 border-b border-gray-100">
+                  <Avatar name={user?.name} src={user?.avatar} size="lg" />
+                  <div>
+                    <div className="font-bold text-gray-900 text-sm">{user?.name || 'User'}</div>
+                    <div className="text-xs text-gray-500">{user?.email}</div>
                   </div>
-                  
-                  <div className="bg-gray-50 rounded-2xl p-4">
-                    <div className="flex items-center space-x-3 mb-4">
-                      <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
-                        <User className="h-6 w-6 text-white" />
-                      </div>
-                      <div>
-                        <div className="font-semibold text-gray-900">{user?.name || 'User'}</div>
-                        <div className="text-sm text-gray-500">Level 5 Pro</div>
-                      </div>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-2">
-                      <button 
-                        onClick={() => setView('dashboard')}
-                        className="btn-ghost flex items-center space-x-2 py-2"
-                      >
-                        <Briefcase className="h-4 w-4" />
-                        <span className="text-sm">Dashboard</span>
-                      </button>
-                      <button 
-                        onClick={() => setView('profile')}
-                        className="btn-ghost flex items-center space-x-2 py-2"
-                      >
-                        <User className="h-4 w-4" />
-                        <span className="text-sm">Profile</span>
-                      </button>
-                      <button className="btn-ghost flex items-center space-x-2 py-2">
-                        <Star className="h-4 w-4" />
-                        <span className="text-sm">Reviews</span>
-                      </button>
-                      <button className="btn-ghost flex items-center space-x-2 py-2">
-                        <Settings className="h-4 w-4" />
-                        <span className="text-sm">Settings</span>
-                      </button>
-                    </div>
-                  </div>
-                  
-                  <button 
-                    onClick={() => {
-                      onLogout()
-                      setIsMobileMenuOpen(false)
-                    }}
-                    className="btn-outline w-full flex items-center justify-center space-x-2 py-3 text-red-600 border-red-200 hover:bg-red-50"
-                  >
-                    <LogOut className="h-5 w-5" />
-                    <span>Logout</span>
-                  </button>
-                </>
-              ) : (
-                <div className="space-y-3">
-                  <button 
-                    onClick={() => {
-                      setView('login')
-                      setIsMobileMenuOpen(false)
-                    }}
-                    className="btn-outline w-full py-4"
-                  >
-                    Login
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setView('register')
-                      setIsMobileMenuOpen(false)
-                    }}
-                    className="btn-primary w-full py-4"
-                  >
-                    Get Started
-                  </button>
                 </div>
-              )}
-            </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <Button
+                    variant={isActive('browse') ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon={Search}
+                    onClick={() => handleNav('browse')}
+                  >
+                    Browse
+                  </Button>
+                  <Button
+                    variant={isActive('messages') ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon={MessageSquare}
+                    onClick={() => handleNav('messages')}
+                  >
+                    Messages {unreadMessagesCount > 0 ? `(${unreadMessagesCount})` : ''}
+                  </Button>
+                  <Button
+                    variant={isActive('deals') ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon={Repeat}
+                    onClick={() => handleNav('deals')}
+                  >
+                    Deals {pendingCount > 0 ? `(${pendingCount})` : ''}
+                  </Button>
+                  <Button
+                    variant={isActive('profile') ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon={User}
+                    onClick={() => handleNav('profile')}
+                  >
+                    Profile
+                  </Button>
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon={Plus}
+                  className="w-full mt-2"
+                  onClick={() => handleNav('new')}
+                >
+                  Post New Project
+                </Button>
+
+                <Button
+                  variant="danger"
+                  size="md"
+                  icon={LogOut}
+                  className="w-full mt-2"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    onLogout?.();
+                  }}
+                >
+                  Logout
+                </Button>
+              </>
+            ) : (
+              <div className="space-y-2 pt-2">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  className="w-full"
+                  onClick={() => handleNav('login')}
+                >
+                  Login
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="w-full"
+                  onClick={() => handleNav('register')}
+                >
+                  Get Started
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
     </nav>
-  )
+  );
 }

@@ -4,10 +4,10 @@ import App from '../App';
 
 // Mock localStorage
 const localStorageMock = {
-  getItem: jest.fn(),
-  setItem: jest.fn(),
-  removeItem: jest.fn(),
-  clear: jest.fn(),
+  getItem: vi.fn(),
+  setItem: vi.fn(),
+  removeItem: vi.fn(),
+  clear: vi.fn(),
 };
 global.localStorage = localStorageMock;
 
@@ -18,25 +18,25 @@ describe('App Component', () => {
 
   it('renders without crashing', () => {
     render(<App />);
-    expect(screen.getByText('SkillSwap Connect')).toBeInTheDocument();
+    expect(screen.getAllByText(/SkillSwap/i)[0]).toBeInTheDocument();
   });
 
   it('shows login button when not authenticated', () => {
     render(<App />);
-    expect(screen.getByText('Login')).toBeInTheDocument();
-    expect(screen.getByText('Register')).toBeInTheDocument();
+    expect(screen.getAllByText('Login')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Get Started')[0]).toBeInTheDocument();
   });
 
   it('shows home page by default', () => {
     render(<App />);
-    expect(screen.getByText(/Find Your Perfect/)).toBeInTheDocument();
+    expect(screen.getByText(/Connect, Swap/i)).toBeInTheDocument();
   });
 });
 
 describe('Navigation', () => {
   it('renders navigation bar', () => {
     render(<App />);
-    expect(screen.getByText('SkillSwap Connect')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Search for skills/)).toBeInTheDocument();
+    expect(screen.getAllByText(/SkillSwap/i)[0]).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText(/Search for skills/i)[0]).toBeInTheDocument();
   });
 });

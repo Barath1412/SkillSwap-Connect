@@ -2,13 +2,16 @@ const mongoose = require('mongoose');
 
 const dealSchema = new mongoose.Schema({
   listing: { type: mongoose.Schema.Types.ObjectId, ref: 'Listing', required: true },
-  buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  mode: { type: String, enum: ['paid','barter','credit'], required: true },
+  offeredListing: { type: mongoose.Schema.Types.ObjectId, ref: 'Listing', default: null },
+  buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // Requester
+  seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // Owner
+  mode: { type: String, enum: ['paid','barter','credit'], default: 'barter' },
   
-  // Deal details
+  // Deal details & messaging
   title: { type: String, required: true },
   description: { type: String },
+  offerMessage: { type: String },
+  cashDifference: { type: Number, default: 0 },
   
   // Pricing
   pricingTier: { 
@@ -25,11 +28,18 @@ const dealSchema = new mongoose.Schema({
     description: String
   },
   
-  // Timeline
+  // Timeline & Confirmation
   deliveryTime: { type: String },
   startDate: { type: Date },
   dueDate: { type: Date },
   completedAt: { type: Date },
+  
+  // Dual-confirmation for completion
+  requesterConfirmed: { type: Boolean, default: false },
+  ownerConfirmed: { type: Boolean, default: false },
+  
+  // Conversation link
+  conversation: { type: mongoose.Schema.Types.ObjectId, ref: 'Conversation' },
   
   // Status and workflow
   status: { 

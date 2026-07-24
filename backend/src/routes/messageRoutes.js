@@ -20,10 +20,11 @@ router.post('/conversation', getOrCreateConversation);
 router.get('/conversations', getConversations);
 router.patch('/conversation/:conversationId/archive', archiveConversation);
 
-// Message management
+// Message management & read status
 router.get('/conversation/:conversationId/messages', getMessages);
 router.post('/conversation/:conversationId/messages', sendMessage);
 router.patch('/conversation/:conversationId/read', markAsRead);
+router.patch('/conversation/:id/read', markAsRead);
 
 // Message actions
 router.delete('/message/:messageId', deleteMessage);

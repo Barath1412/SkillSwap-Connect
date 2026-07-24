@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const {
+  getPaymentStatus,
   createPaymentIntent,
   confirmPayment,
   releaseEscrow,
@@ -11,7 +12,8 @@ const {
   handleWebhook
 } = require('../controllers/paymentController');
 
-// Webhook endpoint (no auth required)
+// Status & Webhook endpoints (no auth required)
+router.get('/status', getPaymentStatus);
 router.post('/webhook', express.raw({ type: 'application/json' }), handleWebhook);
 
 // Protected routes

@@ -7,9 +7,9 @@ const reviewSchema = new mongoose.Schema({
   
   // Review content
   rating: { type: Number, required: true, min: 1, max: 5 },
-  comment: { type: String, maxlength: 1000 },
+  comment: { type: String, required: true, maxlength: 1000 },
   
-  // Review categories
+  // Review categories (optional)
   categories: {
     communication: { type: Number, min: 1, max: 5 },
     quality: { type: Number, min: 1, max: 5 },
@@ -38,8 +38,8 @@ reviewSchema.pre('save', function(next) {
   next();
 });
 
-// Index for efficient querying
+// Indexes for efficient querying & enforcing 1 review per deal per user
+reviewSchema.index({ deal: 1, reviewer: 1 }, { unique: true });
 reviewSchema.index({ reviewee: 1, createdAt: -1 });
-reviewSchema.index({ deal: 1 });
 
 module.exports = mongoose.model('Review', reviewSchema);
